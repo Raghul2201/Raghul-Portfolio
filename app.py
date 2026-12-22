@@ -41,7 +41,7 @@ RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 
 MAIL_RECEIVER = os.environ.get(
     "MAIL_RECEIVER",
-    "raghulraghul5537@gmail.com"
+    "rahulv33@gmail.com"
 ).strip()
 
 MAIL_SENDER = os.environ.get(
