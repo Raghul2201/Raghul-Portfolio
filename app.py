@@ -37,7 +37,9 @@ rate_limit_lock = Lock()
 # RESEND EMAIL CONFIGURATION
 # =========================================================
 
-RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+RESEND_API_KEY = os.environ.get(
+    "RESEND_API_KEY", ""
+).strip()
 
 MAIL_RECEIVER = os.environ.get(
     "MAIL_RECEIVER",
@@ -118,36 +120,22 @@ def send_email_notification(
     subject,
     message
 ):
-    """
-    Send a portfolio contact notification through Resend.
-
-    Required:
-        RESEND_API_KEY
-
-    Optional:
-        MAIL_RECEIVER
-        MAIL_SENDER
-    """
 
     if not RESEND_API_KEY:
         app.logger.error(
-            "Email notification failed: RESEND_API_KEY is missing."
+            "RESEND_API_KEY is missing."
         )
-
         return False
 
     if not MAIL_RECEIVER:
         app.logger.error(
-            "Email notification failed: MAIL_RECEIVER is missing."
+            "MAIL_RECEIVER is missing."
         )
-
         return False
 
     try:
-        # Configure Resend using the private API key.
         resend.api_key = RESEND_API_KEY
 
-        # Send the notification.
         result = resend.Emails.send({
             "from": MAIL_SENDER,
             "to": [MAIL_RECEIVER],
@@ -163,27 +151,30 @@ def send_email_notification(
             )
         })
 
-        # Resend should return an email ID when the API accepts the request.
-        if isinstance(result, dict) and result.get("id"):
-            app.logger.info(
-                "Resend accepted the contact notification. Email ID: %s",
-                result["id"]
-            )
+        # Support dictionary and SDK response objects.
+        if isinstance(result, dict):
+            email_id = result.get("id")
+        else:
+            email_id = getattr(result, "id", None)
 
+        if email_id:
+            app.logger.info(
+                "Resend accepted email. ID: %s",
+                email_id
+            )
             return True
 
         app.logger.error(
-            "Resend did not return an email ID."
+            "Resend returned an unexpected response: %r",
+            result
         )
 
         return False
 
     except Exception:
-        # Avoid logging API keys or other sensitive information.
         app.logger.exception(
-            "Unable to send the portfolio email notification."
+            "Resend email notification failed."
         )
-
         return False
 
 
@@ -224,14 +215,12 @@ def submit_contact():
     subject = str(data.get("subject", "")).strip()
     message = str(data.get("message", "")).strip()
 
-    # Validate required fields.
     if not all([name, email, subject, message]):
         return jsonify({
             "success": False,
             "message": "Please complete every field."
         }), 400
 
-    # Validate field lengths.
     if len(name) > 100 or len(email) > 254:
         return jsonify({
             "success": False,
@@ -244,7 +233,6 @@ def submit_contact():
             "message": "Subject or message is too long."
         }), 400
 
-    # Validate email address.
     if not re.fullmatch(
         r"[^@\s]+@[^@\s]+\.[^@\s]+",
         email
@@ -254,7 +242,7 @@ def submit_contact():
             "message": "Enter a valid email address."
         }), 400
 
-    # Save the message before attempting email delivery.
+    # Save message to database first.
     try:
         with get_db() as connection:
             connection.execute("""
@@ -274,18 +262,15 @@ def submit_contact():
 
     except sqlite3.Error:
         app.logger.exception(
-            "Unable to save the contact message."
+            "Unable to save contact message."
         )
 
         return jsonify({
             "success": False,
-            "message": (
-                "We couldn't save your message. "
-                "Please try again later."
-            )
+            "message": "We couldn't save your message. Please try again."
         }), 500
 
-    # Send the notification after saving the message.
+    # Attempt email notification.
     email_sent = send_email_notification(
         name,
         email,
@@ -296,12 +281,9 @@ def submit_contact():
     if email_sent:
         return jsonify({
             "success": True,
-            "message": (
-                "Thanks! Your message has been sent successfully."
-            )
+            "message": "Thanks! Your message has been sent successfully."
         }), 201
 
-    # The message is saved even if the email service fails.
     return jsonify({
         "success": True,
         "message": (
